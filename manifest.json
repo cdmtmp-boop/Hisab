@@ -1,5 +1,6 @@
 {
   "name": "Hisab Kitab",
+  "description": "Personal expense, income and loan tracker",
   "short_name": "Hisab",
   "start_url": "./index.html",
   "scope": "./",
