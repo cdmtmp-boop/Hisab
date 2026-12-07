@@ -2173,6 +2173,18 @@
         <button type="button" class="btn-mini-close" id="closeCatDrawerBtn">✕</button>
       </div>
 
+      <!-- BACKUP & RESTORE -->
+      <div class="add-icon-drawer-box" id="backupRestoreBox">
+        <span class="section-title" style="font-size:0.8rem;">Backup &amp; Restore (All Data)</span>
+        <div style="font-size:0.74rem;color:var(--text-muted);line-height:1.4;">Save all your data into one file, or bring it back from a saved file.</div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn-mini-accent" id="backupDataBtn" style="flex:1;">⬇ Backup</button>
+          <button type="button" class="btn-mini-accent" id="restoreDataBtn" style="flex:1;">⬆ Import</button>
+        </div>
+        <input type="file" id="restoreFileInp" accept=".json,application/json" style="display:none;" />
+        <div class="add-icon-msg" id="backupMsg"></div>
+      </div>
+
       <!-- ADD & MANAGE EDITABLE ICONS -->
       <div class="add-icon-drawer-box">
         <span class="section-title" style="font-size:0.8rem;">Add Entry Icon (Expense / Income)</span>
@@ -4225,6 +4237,103 @@
         shareStatusNote.style.color = isError ? "#dc2626" : "#0b7d52";
         shareStatusNote.textContent = msg || "";
       }
+
+      // ===== BACKUP & RESTORE (all app data in one file) =====
+      const BACKUP_KEYS = [
+        EXP_KEY,
+        CAT_KEY,
+        ICON_CHIPS_KEY,
+        CARRYOVER_KEY,
+        CURRENCY_KEY,
+        CUSTOM_CURR_KEY,
+        PEOPLE_LOAN_KEY
+      ];
+      const BACKUP_JSON_KEYS = [EXP_KEY, CAT_KEY, ICON_CHIPS_KEY, CUSTOM_CURR_KEY, PEOPLE_LOAN_KEY];
+      const backupMsg = document.getElementById("backupMsg");
+      const backupDataBtn = document.getElementById("backupDataBtn");
+      const restoreDataBtn = document.getElementById("restoreDataBtn");
+      const restoreFileInp = document.getElementById("restoreFileInp");
+
+      function setBackupMsg(msg, isError) {
+        if (!backupMsg) return;
+        backupMsg.style.color = isError ? "#dc2626" : "#0b7d52";
+        backupMsg.textContent = msg || "";
+      }
+
+      backupDataBtn.addEventListener("click", () => {
+        try {
+          const payload = {
+            app: "hisab-kitab",
+            version: 1,
+            createdAt: new Date().toISOString(),
+            data: {}
+          };
+          BACKUP_KEYS.forEach((k) => {
+            const v = localStorage.getItem(k);
+            if (v !== null) payload.data[k] = v;
+          });
+          const d = new Date();
+          const pad = (n) => String(n).padStart(2, "0");
+          const fileName = `hisab-backup-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
+          const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = fileName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+          setBackupMsg("Backup saved: " + fileName + " (see Downloads folder)", false);
+        } catch (e) {
+          setBackupMsg("Backup failed. Please try again.", true);
+        }
+      });
+
+      restoreDataBtn.addEventListener("click", () => {
+        restoreFileInp.click();
+      });
+
+      restoreFileInp.addEventListener("change", () => {
+        const file = restoreFileInp.files && restoreFileInp.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onerror = () => {
+          setBackupMsg("Could not read the file.", true);
+          restoreFileInp.value = "";
+        };
+        reader.onload = () => {
+          let reload = false;
+          try {
+            const parsed = JSON.parse(String(reader.result || ""));
+            if (!parsed || parsed.app !== "hisab-kitab" || !parsed.data || typeof parsed.data !== "object") {
+              throw new Error("not a backup");
+            }
+            const present = BACKUP_KEYS.filter((k) => typeof parsed.data[k] === "string");
+            if (!present.length) throw new Error("empty backup");
+            BACKUP_JSON_KEYS.forEach((k) => {
+              if (present.includes(k)) JSON.parse(parsed.data[k]);
+            });
+            if (!window.confirm("Import this backup? All current data on this phone will be replaced.")) {
+              setBackupMsg("Import cancelled.", false);
+            } else {
+              BACKUP_KEYS.forEach((k) => {
+                try {
+                  if (present.includes(k)) localStorage.setItem(k, parsed.data[k]);
+                  else localStorage.removeItem(k);
+                } catch (e) {}
+              });
+              setBackupMsg("Backup imported. Reloading...", false);
+              reload = true;
+            }
+          } catch (e) {
+            setBackupMsg("This is not a valid backup file.", true);
+          }
+          restoreFileInp.value = "";
+          if (reload) setTimeout(() => location.reload(), 700);
+        };
+        reader.readAsText(file);
+      });
 
       function shiftMonth(mKey, delta) {
         const [y, m] = String(mKey || curM).split("-").map(Number);
