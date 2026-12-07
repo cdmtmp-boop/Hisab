@@ -2783,6 +2783,34 @@
         }
       }
 
+      const BIO_CRED_KEY = "hisab_bio_cred_v1";
+
+      function bufToB64(buf) {
+        const bytes = new Uint8Array(buf);
+        let str = "";
+        for (let i = 0; i < bytes.length; i++) str += String.fromCharCode(bytes[i]);
+        return btoa(str);
+      }
+
+      function b64ToBuf(b64) {
+        const str = atob(b64);
+        const bytes = new Uint8Array(str.length);
+        for (let i = 0; i < str.length; i++) bytes[i] = str.charCodeAt(i);
+        return bytes;
+      }
+
+      function loadBioCredId() {
+        try { return localStorage.getItem(BIO_CRED_KEY) || ""; } catch (e) { return ""; }
+      }
+
+      function saveBioCredId(v) {
+        try { localStorage.setItem(BIO_CRED_KEY, v); } catch (e) {}
+      }
+
+      function clearBioCredId() {
+        try { localStorage.removeItem(BIO_CRED_KEY); } catch (e) {}
+      }
+
       async function unlockWithNativeBiometric() {
         unlockMsg.className = "lock-msg";
         unlockMsg.style.color = "var(--text-main)";
@@ -2800,6 +2828,13 @@
           return;
         }
 
+        const savedId = loadBioCredId();
+        if (!savedId) {
+          // First time on this phone: set up fingerprint unlock
+          registerAndUnlockDevicePasskey();
+          return;
+        }
+
         try {
           const challenge = new Uint8Array(32);
           crypto.getRandomValues(challenge);
@@ -2808,7 +2843,8 @@
             publicKey: {
               challenge: challenge,
               timeout: 60000,
-              userVerification: "required"
+              userVerification: "required",
+              allowCredentials: [{ type: "public-key", id: b64ToBuf(savedId) }]
             }
           });
 
@@ -2818,12 +2854,10 @@
             unlockAppScreen();
           }
         } catch (err) {
-          if (err.name === "NotAllowedError" || err.name === "AbortError") {
-            unlockMsg.className = "lock-msg err";
-            unlockMsg.textContent = "Fingerprint verification cancelled or failed.";
-          } else {
-            registerAndUnlockDevicePasskey();
-          }
+          // Saved passkey missing or cancelled: forget it so next tap sets it up again
+          clearBioCredId();
+          unlockMsg.className = "lock-msg err";
+          unlockMsg.textContent = "Fingerprint did not work. Tap the button again to set it up, or use PIN.";
         }
       }
 
@@ -2855,13 +2889,14 @@
           });
 
           if (newCred) {
+            saveBioCredId(bufToB64(newCred.rawId));
             unlockMsg.className = "lock-msg ok";
-            unlockMsg.textContent = "Device Registered & Unlocked!";
+            unlockMsg.textContent = "Fingerprint set up & unlocked!";
             unlockAppScreen();
           }
         } catch (err) {
           unlockMsg.className = "lock-msg err";
-          unlockMsg.textContent = "Fingerprint not set on device or unavailable. Enter PIN.";
+          unlockMsg.textContent = "Fingerprint setup cancelled or unavailable. Enter PIN.";
         }
       }
 
